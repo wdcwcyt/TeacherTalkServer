@@ -93,6 +93,31 @@ public class FileStorageService {
         return Files.isRegularFile(resolveUploadPath(fileName));
     }
 
+    /**
+     * 删除本服务管理的原图及其配套缩略图。
+     *
+     * <p>文件清理失败只记录日志，不反向影响已经提交的头像状态。</p>
+     *
+     * @param url 原图相对地址
+     */
+    public void deleteManagedImagePair(String url) {
+        if (url == null) {
+            return;
+        }
+        if (!ORIGINAL_IMAGE_URL_PATTERN.matcher(url).matches()) {
+            log.warn("跳过清理非本服务图片地址");
+            return;
+        }
+
+        String originalName = url.substring("/uploads/".length());
+        int dotIndex = originalName.lastIndexOf('.');
+        String thumbnailName = originalName.substring(0, dotIndex) + "_thumb.jpg";
+        deleteQuietly(
+                resolveUploadPath(originalName),
+                resolveUploadPath(thumbnailName)
+        );
+    }
+
     private void validateFile(MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "请选择要上传的图片");

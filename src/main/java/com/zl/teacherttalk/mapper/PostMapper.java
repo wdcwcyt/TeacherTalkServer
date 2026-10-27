@@ -1,6 +1,7 @@
 package com.zl.teacherttalk.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.zl.teacherttalk.dto.PostDetailRow;
 import com.zl.teacherttalk.dto.PostListRow;
 import com.zl.teacherttalk.dto.PostThumbnailRow;
 import com.zl.teacherttalk.entity.Post;
@@ -25,4 +26,11 @@ public interface PostMapper extends BaseMapper<Post> {
     );
 
     List<PostThumbnailRow> selectPostThumbnails(@Param("postIds") List<Long> postIds);
+
+    PostDetailRow selectPostDetail(
+            @Param("postId") Long postId,
+            @Param("currentUserId") Long currentUserId
+    );
+
+    List<String> selectPostImageUrls(@Param("postId") Long postId);
 }

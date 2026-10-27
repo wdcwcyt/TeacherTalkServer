@@ -1,0 +1,1737 @@
+openapi: 3.0.3
+info:
+  title: TeacherTalk API
+  version: 0.10.0
+  description: |
+    TeacherTalk Android 客户端与 Spring Boot 后端共用的接口契约。
+
+    本文件由后端维护，客户端只读。每个操作使用以下扩展字段标识状态：
+
+    - `x-contract-status`：`confirmed` 表示接口契约已由用户确认；
+      `draft` 表示仍是草案，客户端不得直接接入。
+    - `x-implementation-status`：`implemented` 表示后端代码已实现；
+      `planned` 表示尚未实现。
+
+    客户端只能接入同时满足 `confirmed` 和 `implemented` 的接口。
+    所有 JSON 响应统一使用 `{code,message,data}`；`code == 0` 才表示成功，
+    同时必须根据 HTTP 状态码处理失败。
+  contact:
+    name: TeacherTalk Backend
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本机开发环境
+  - url: http://{host}:8080
+    description: 真机调试服务器
+    variables:
+      host:
+        default: 127.0.0.1
+        description: 替换为后端电脑当前的局域网 IP
+tags:
+  - name: 账号
+    description: 短信验证码注册、登录和当前用户
+  - name: 用户
+    description: 用户资料
+  - name: 论坛
+    description: 帖子、点赞、收藏和评论
+  - name: 需求单
+    description: 家教需求发布和接单
+  - name: 消息
+    description: 文字会话和消息轮询
+  - name: 文件
+    description: 图片上传和静态访问
+security:
+  - bearerAuth: []
+paths:
+  /api/auth/sms-code:
+    post:
+      tags: [账号]
+      summary: 发送手机验证码
+      description: 请求阿里云号码认证服务发送验证码。接口不区分手机号是否已注册。
+      operationId: sendSmsCode
+      security: []
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendSmsCodeRequest'
+            example:
+              phone: "13800138000"
+      responses:
+        '200':
+          description: 验证码发送成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultSmsCodeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/auth/register:
+    post:
+      tags: [账号]
+      summary: 注册账号
+      description: 验证码通过后创建用户并直接返回 JWT。昵称为空时由后端生成默认昵称。
+      operationId: register
+      security: []
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              phone: "13800138000"
+              code: "123456"
+              nickname: null
+              role: STUDENT
+      responses:
+        '200':
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultAuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/auth/login:
+    post:
+      tags: [账号]
+      summary: 验证码登录
+      description: 验证码通过后返回 JWT；手机号未注册时返回 404。
+      operationId: login
+      security: []
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              phone: "13800138000"
+              code: "123456"
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultAuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/auth/me:
+    get:
+      tags: [账号]
+      summary: 获取当前用户
+      description: 客户端启动时校验 token；返回 401 时应清除本地会话。
+      operationId: getCurrentUser
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: 当前用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultUserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/users/me:
+    put:
+      tags: [用户]
+      summary: 修改当前用户资料
+      description: 草案接口；昵称规则尚未冻结，头像只能通过专用头像接口修改。
+      operationId: updateCurrentUser
+      x-contract-status: draft
+      x-implementation-status: planned
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: 修改后的用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultUserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/users/me/avatar:
+    put:
+      tags: [用户]
+      summary: 上传或更换当前用户头像
+      description: |
+        只接受 JPG/PNG，文件不超过 2MB，图片单边不超过 4096px。
+        上传成功后保存文件、更新当前用户头像，并尽力清理旧头像及缩略图。
+      operationId: updateCurrentUserAvatar
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: 头像更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultAvatarResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [用户]
+      summary: 删除当前用户头像
+      description: 清空头像并尽力删除旧原图和缩略图；没有头像时仍返回成功。
+      operationId: deleteCurrentUserAvatar
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      responses:
+        '200':
+          description: 头像已清空
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultAvatarResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/posts:
+    get:
+      tags: [论坛]
+      summary: 分页查询帖子
+      description: |
+        按 `created_at DESC, id DESC` 稳定排序。Android 端固定传 `size=20`。
+        列表只返回前 200 个字符的 `contentPreview`，并返回按 `sort_order ASC`
+        排列的前三张缩略图；没有图片时返回空数组。
+      operationId: listPosts
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 帖子分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPostPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [论坛]
+      summary: 发布帖子
+      description: |
+        接收可选标题、必填正文和可选原图地址。标题可为 `null`、空字符串或纯空白，
+        后端统一保存并返回空字符串；图片必须来自本服务已经完成的上传接口。
+      operationId: createPost
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostCreateRequest'
+            example:
+              content: 这是我第一次发帖。
+              imageUrls:
+                - /uploads/6c7319f1024f4cbf86de40a7ed34f28e.jpg
+      responses:
+        '200':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPostResponse'
+        '400':
+          description: 标题或正文不合法、图片超过 5 张、图片地址无效或重复
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/posts/{id}:
+    get:
+      tags: [论坛]
+      summary: 获取帖子详情
+      description: 需要登录；返回完整正文、按发布顺序排列的全部图片、统计和当前用户的点赞/收藏状态。
+      operationId: getPost
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: 帖子详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPostDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/posts/{id}/like:
+    post:
+      tags: [论坛]
+      summary: 点赞帖子
+      description: 草案接口；重复调用按幂等处理。
+      operationId: likePost
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: 点赞状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultLikeState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [论坛]
+      summary: 取消点赞
+      description: 草案接口；重复调用按幂等处理。
+      operationId: unlikePost
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: 取消点赞后的状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultLikeState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/posts/{id}/favorite:
+    post:
+      tags: [论坛]
+      summary: 收藏帖子
+      description: 草案接口；重复调用按幂等处理。
+      operationId: favoritePost
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: 收藏状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultFavoriteState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [论坛]
+      summary: 取消收藏
+      description: 草案接口；重复调用按幂等处理。
+      operationId: unfavoritePost
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      responses:
+        '200':
+          description: 取消收藏后的状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultFavoriteState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/posts/{id}/comments:
+    get:
+      tags: [论坛]
+      summary: 分页查询帖子评论
+      description: 草案接口；评论不做盖楼。
+      operationId: listPostComments
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 评论分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultCommentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [论坛]
+      summary: 发布评论
+      description: 草案接口；评论内容去除首尾空白后为 1～500 个字符。
+      operationId: createPostComment
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentCreateRequest'
+      responses:
+        '200':
+          description: 新评论
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultComment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/demands:
+    get:
+      tags: [需求单]
+      summary: 分页查询需求单
+      description: 草案接口；支持学科和状态筛选，具体枚举值尚未冻结。
+      operationId: listDemands
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: subject
+          in: query
+          required: false
+          description: 学科筛选值，具体枚举尚未冻结
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: 需求单状态
+          schema:
+            $ref: '#/components/schemas/DemandStatus'
+      responses:
+        '200':
+          description: 需求单分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemandPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [需求单]
+      summary: 发布需求单
+      description: 草案接口；学科、年级和预算的最终格式尚未冻结。
+      operationId: createDemand
+      x-contract-status: draft
+      x-implementation-status: planned
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemandCreateRequest'
+      responses:
+        '200':
+          description: 新需求单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/demands/{id}:
+    get:
+      tags: [需求单]
+      summary: 获取需求单详情
+      description: 草案接口；包含发布者公开信息。
+      operationId: getDemand
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/DemandId'
+      responses:
+        '200':
+          description: 需求单详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemand'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/demands/{id}/accept:
+    post:
+      tags: [需求单]
+      summary: 接需求单
+      description: 草案接口；并发接单使用条件更新，未抢到返回 409。
+      operationId: acceptDemand
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/DemandId'
+      responses:
+        '200':
+          description: 接单后的需求单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemand'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/demands/{id}/cancel:
+    post:
+      tags: [需求单]
+      summary: 取消需求单
+      description: 草案接口；不同状态下可取消的用户范围尚未冻结。
+      operationId: cancelDemand
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/DemandId'
+      responses:
+        '200':
+          description: 取消后的需求单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemand'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/demands/mine:
+    get:
+      tags: [需求单]
+      summary: 查询我的需求单
+      description: 草案接口；按发布或接单类型分页查询。
+      operationId: listMyDemands
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [published, accepted]
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 我的需求单分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemandPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/conversations:
+    get:
+      tags: [消息]
+      summary: 获取会话列表
+      description: 草案接口；包含最后一条消息和未读数。
+      operationId: listConversations
+      x-contract-status: draft
+      x-implementation-status: planned
+      responses:
+        '200':
+          description: 会话列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultConversationList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [消息]
+      summary: 创建或获取两人会话
+      description: 草案接口；会话不存在时创建，已存在时返回已有会话。
+      operationId: createConversation
+      x-contract-status: draft
+      x-implementation-status: planned
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversationCreateRequest'
+      responses:
+        '200':
+          description: 两人会话
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultConversation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/conversations/{id}/messages:
+    get:
+      tags: [消息]
+      summary: 拉取会话消息
+      description: 草案接口；客户端可见期间每 3 秒使用 `afterId` 拉取增量。
+      operationId: listMessages
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: afterId
+          in: query
+          required: false
+          description: 只返回 ID 大于该值的消息；为空时全量返回
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          description: 消息列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultMessageList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [消息]
+      summary: 发送文字消息
+      description: 草案接口；消息内容最终长度限制尚未冻结。
+      operationId: sendMessage
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageCreateRequest'
+      responses:
+        '200':
+          description: 新消息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/conversations/{id}/read:
+    post:
+      tags: [消息]
+      summary: 上报会话已读位置
+      description: 草案接口；未读数存储方式仍待确认。
+      operationId: markConversationRead
+      x-contract-status: draft
+      x-implementation-status: planned
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReadStateRequest'
+      responses:
+        '200':
+          description: 已读状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultUnreadState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/files:
+    post:
+      tags: [文件]
+      summary: 上传一张图片
+      description: |
+        登录后上传 JPG/PNG 图片。单文件不超过 2MB，图片单边不超过 4096px。
+        后端根据文件头识别真实类型，随机重命名，并生成最长边 480px 的 JPEG 缩略图。
+      operationId: uploadImage
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JPG 或 PNG，最大 2MB
+      responses:
+        '200':
+          description: 上传成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultFileUploadResponse'
+        '400':
+          description: 文件为空、超过 2MB、类型错误、图片损坏或尺寸超限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: '登录后得到的 JWT，请求头格式为 `Authorization: Bearer <token>`'
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      required: false
+      description: 页码，从 1 开始
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: size
+      in: query
+      required: false
+      description: 每页数量，默认 10，最大 50；帖子列表 Android 固定传 20
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 10
+    PostId:
+      name: id
+      in: path
+      required: true
+      description: 帖子 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    DemandId:
+      name: id
+      in: path
+      required: true
+      description: 需求单 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      description: 会话 ID
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
+  responses:
+    BadRequest:
+      description: 参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResultError'
+    Unauthorized:
+      description: 未登录、token 无效或已过期
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResultError'
+    Forbidden:
+      description: 已登录但无权限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResultError'
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResultError'
+    Conflict:
+      description: 当前状态不允许执行该操作
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResultError'
+    InternalError:
+      description: 服务端异常
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ResultError'
+
+  schemas:
+    LocalDateTime:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$'
+      example: "2026-10-26 13:46:34"
+      description: Asia/Shanghai 本地时间，格式为 yyyy-MM-dd HH:mm:ss
+
+    UserRole:
+      type: string
+      enum: [STUDENT, PARENT]
+
+    UserResponse:
+      type: object
+      required: [id, phone, nickname, avatarUrl, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        phone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+        nickname:
+          type: string
+          minLength: 2
+          maxLength: 20
+        avatarUrl:
+          type: string
+          nullable: true
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+          description: JWT，有效期为 7 天
+        user:
+          $ref: '#/components/schemas/UserResponse'
+
+    AvatarResponse:
+      type: object
+      required: [avatarUrl]
+      properties:
+        avatarUrl:
+          type: string
+          nullable: true
+          description: 头像相对地址；清空头像后为 null
+
+    SendSmsCodeRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+
+    SmsCodeResponse:
+      type: object
+      required: [expiresIn, resendAfter]
+      properties:
+        expiresIn:
+          type: integer
+          example: 300
+        resendAfter:
+          type: integer
+          example: 60
+
+    RegisterRequest:
+      type: object
+      required: [phone, code, role]
+      properties:
+        phone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+        code:
+          type: string
+          pattern: '^\d{6}$'
+        nickname:
+          type: string
+          nullable: true
+          description: 可为空、省略或传空白字符串；非空时去除空白后为 2～20 个字符
+        role:
+          $ref: '#/components/schemas/UserRole'
+
+    LoginRequest:
+      type: object
+      required: [phone, code]
+      properties:
+        phone:
+          type: string
+          pattern: '^1[3-9]\d{9}$'
+        code:
+          type: string
+          pattern: '^\d{6}$'
+
+    UpdateUserRequest:
+      type: object
+      description: 草案；头像只能通过 /api/users/me/avatar 修改，昵称规则尚未冻结
+      properties:
+        nickname:
+          type: string
+          nullable: true
+
+    PostCreateRequest:
+      type: object
+      required: [content]
+      properties:
+        title:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: 可选；去除首尾空白后最多 100 个字符，空值保存为 ""
+        content:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: 去除首尾空白后 1～5000 个字符
+        imageUrls:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: 已上传原图的相对地址，按帖子图片展示顺序排列；不传或传空数组表示纯文字帖子
+          items:
+            type: string
+            pattern: '^/uploads/[0-9a-f]{32}\.(jpg|png)$'
+
+    PostResponse:
+      type: object
+      required:
+        - id
+        - title
+        - content
+        - imageUrls
+        - authorId
+        - likeCount
+        - favoriteCount
+        - commentCount
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+          description: 标题；没有标题时为空字符串
+        content:
+          type: string
+        imageUrls:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+          description: 按发布顺序排列的原图相对地址
+        authorId:
+          type: integer
+          format: int64
+        likeCount:
+          type: integer
+          minimum: 0
+        favoriteCount:
+          type: integer
+          minimum: 0
+        commentCount:
+          type: integer
+          minimum: 0
+        createdAt:
+          $ref: '#/components/schemas/LocalDateTime'
+        updatedAt:
+          $ref: '#/components/schemas/LocalDateTime'
+
+    PostListItem:
+      type: object
+      required:
+        - id
+        - title
+        - contentPreview
+        - authorId
+        - authorNickname
+        - authorAvatarUrl
+        - thumbnailUrls
+        - likeCount
+        - favoriteCount
+        - commentCount
+        - liked
+        - favorited
+        - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+          description: 标题；没有标题时为空字符串
+        contentPreview:
+          type: string
+          maxLength: 200
+        authorId:
+          type: integer
+          format: int64
+        authorNickname:
+          type: string
+        authorAvatarUrl:
+          type: string
+          nullable: true
+        thumbnailUrls:
+          type: array
+          maxItems: 3
+          description: 按 sort_order 升序返回的前三张 480px 缩略图；无图片时为空数组
+          items:
+            type: string
+            pattern: '^/uploads/[0-9a-f]{32}_thumb\.jpg$'
+        likeCount:
+          type: integer
+          minimum: 0
+        favoriteCount:
+          type: integer
+          minimum: 0
+        commentCount:
+          type: integer
+          minimum: 0
+        liked:
+          type: boolean
+        favorited:
+          type: boolean
+        createdAt:
+          $ref: '#/components/schemas/LocalDateTime'
+
+    PostPage:
+      type: object
+      required: [list, page, size, total]
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/PostListItem'
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+
+    PostDetail:
+      allOf:
+        - $ref: '#/components/schemas/PostResponse'
+        - type: object
+          required:
+            - authorNickname
+            - authorAvatarUrl
+            - liked
+            - favorited
+          properties:
+            authorNickname:
+              type: string
+            authorAvatarUrl:
+              type: string
+              nullable: true
+            liked:
+              type: boolean
+            favorited:
+              type: boolean
+
+    LikeState:
+      type: object
+      required: [liked, likeCount]
+      properties:
+        liked:
+          type: boolean
+        likeCount:
+          type: integer
+          minimum: 0
+
+    FavoriteState:
+      type: object
+      required: [favorited]
+      properties:
+        favorited:
+          type: boolean
+
+    CommentCreateRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    Comment:
+      type: object
+      description: 草案评论模型；最终字段以实现前确认为准
+      required: [id, postId, authorId, authorNickname, content, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        postId:
+          type: integer
+          format: int64
+        authorId:
+          type: integer
+          format: int64
+        authorNickname:
+          type: string
+        content:
+          type: string
+        createdAt:
+          $ref: '#/components/schemas/LocalDateTime'
+
+    CommentPage:
+      type: object
+      required: [list, page, size, total]
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+
+    DemandStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, COMPLETED, CANCELLED]
+
+    DemandCreateRequest:
+      type: object
+      description: 草案；subject、grade 和 budget 的最终格式尚未冻结
+      required: [title, subject, grade, budget, description]
+      properties:
+        title:
+          type: string
+        subject:
+          type: string
+        grade:
+          type: string
+        budget:
+          type: number
+          format: double
+          minimum: 0
+          description: 元/小时，数据库计划使用 DECIMAL(10,2)
+        description:
+          type: string
+
+    Demand:
+      type: object
+      description: 草案需求单模型
+      required:
+        - id
+        - publisherId
+        - title
+        - subject
+        - grade
+        - budget
+        - description
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        publisherId:
+          type: integer
+          format: int64
+        publisherNickname:
+          type: string
+        publisherAvatarUrl:
+          type: string
+          nullable: true
+        title:
+          type: string
+        subject:
+          type: string
+        grade:
+          type: string
+        budget:
+          type: number
+          format: double
+        description:
+          type: string
+        status:
+          $ref: '#/components/schemas/DemandStatus'
+        acceptedBy:
+          type: integer
+          format: int64
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/LocalDateTime'
+        updatedAt:
+          $ref: '#/components/schemas/LocalDateTime'
+
+    DemandPage:
+      type: object
+      required: [list, page, size, total]
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/Demand'
+        page:
+          type: integer
+          minimum: 1
+        size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+
+    ConversationCreateRequest:
+      type: object
+      required: [targetUserId]
+      properties:
+        targetUserId:
+          type: integer
+          format: int64
+          minimum: 1
+
+    Conversation:
+      type: object
+      description: 草案会话模型
+      required: [id, userAId, userBId, unreadCount]
+      properties:
+        id:
+          type: integer
+          format: int64
+        userAId:
+          type: integer
+          format: int64
+        userBId:
+          type: integer
+          format: int64
+        lastMessage:
+          allOf:
+            - $ref: '#/components/schemas/Message'
+          nullable: true
+        unreadCount:
+          type: integer
+          minimum: 0
+        lastMessageAt:
+          allOf:
+            - $ref: '#/components/schemas/LocalDateTime'
+          nullable: true
+
+    ConversationList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Conversation'
+
+    MessageCreateRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          description: 最终最大长度尚未冻结
+
+    Message:
+      type: object
+      description: 草案消息模型
+      required: [id, conversationId, senderId, content, createdAt]
+      properties:
+        id:
+          type: integer
+          format: int64
+        conversationId:
+          type: integer
+          format: int64
+        senderId:
+          type: integer
+          format: int64
+        senderNickname:
+          type: string
+        senderAvatarUrl:
+          type: string
+          nullable: true
+        content:
+          type: string
+        createdAt:
+          $ref: '#/components/schemas/LocalDateTime'
+
+    MessageList:
+      type: array
+      items:
+        $ref: '#/components/schemas/Message'
+
+    ReadStateRequest:
+      type: object
+      required: [lastReadId]
+      properties:
+        lastReadId:
+          type: integer
+          format: int64
+          minimum: 0
+
+    UnreadState:
+      type: object
+      required: [unreadCount]
+      properties:
+        unreadCount:
+          type: integer
+          minimum: 0
+
+    FileUploadResponse:
+      type: object
+      required: [url, thumbnailUrl]
+      properties:
+        url:
+          type: string
+          example: /uploads/6c7319f1024f4cbf86de40a7ed34f28e.jpg
+          description: 原图相对地址
+        thumbnailUrl:
+          type: string
+          example: /uploads/6c7319f1024f4cbf86de40a7ed34f28e_thumb.jpg
+          description: 最长边不超过 480px 的列表缩略图相对地址
+
+    ResultError:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          enum: [400, 401, 403, 404, 409, 500]
+        message:
+          type: string
+        data:
+          type: object
+          nullable: true
+          example: null
+
+    ResultSmsCodeResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/SmsCodeResponse'
+
+    ResultAuthResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/AuthResponse'
+
+    ResultUserResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/UserResponse'
+
+    ResultAvatarResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/AvatarResponse'
+
+    ResultPostResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/PostResponse'
+
+    ResultPostPage:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/PostPage'
+
+    ResultPostDetail:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/PostDetail'
+
+    ResultLikeState:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/LikeState'
+
+    ResultFavoriteState:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/FavoriteState'
+
+    ResultComment:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/Comment'
+
+    ResultCommentPage:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/CommentPage'
+
+    ResultDemand:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/Demand'
+
+    ResultDemandPage:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/DemandPage'
+
+    ResultConversation:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/Conversation'
+
+    ResultConversationList:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/ConversationList'
+
+    ResultMessage:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/Message'
+
+    ResultMessageList:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/MessageList'
+
+    ResultUnreadState:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/UnreadState'
+
+    ResultFileUploadResponse:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: '#/components/schemas/FileUploadResponse'

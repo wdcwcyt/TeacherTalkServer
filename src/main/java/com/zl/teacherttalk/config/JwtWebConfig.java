@@ -23,6 +23,7 @@ public class JwtWebConfig implements WebMvcConfigurer {
                         "/api/posts",
                         "/api/posts/**",
                         "/api/files",
+                        "/api/users/me/avatar",
                         "/api/auth/me"
                 );
     }

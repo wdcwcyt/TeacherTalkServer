@@ -4,6 +4,8 @@ import com.zl.teacherttalk.common.BusinessException;
 import com.zl.teacherttalk.common.ErrorCode;
 import com.zl.teacherttalk.common.PageResult;
 import com.zl.teacherttalk.dto.PostCreateRequest;
+import com.zl.teacherttalk.dto.PostDetailResponse;
+import com.zl.teacherttalk.dto.PostDetailRow;
 import com.zl.teacherttalk.dto.PostListRow;
 import com.zl.teacherttalk.dto.PostListItemResponse;
 import com.zl.teacherttalk.dto.PostResponse;
@@ -104,6 +106,19 @@ public class PostServiceImpl implements PostService {
                 post.getCreatedAt(),
                 post.getUpdatedAt()
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PostDetailResponse getPost(Long postId) {
+        Long userId = requireExistingUserId();
+        PostDetailRow row = postMapper.selectPostDetail(postId, userId);
+        if (row == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "帖子不存在");
+        }
+
+        List<String> imageUrls = postMapper.selectPostImageUrls(postId);
+        return PostDetailResponse.from(row, imageUrls);
     }
 
     private Long requireExistingUserId() {
