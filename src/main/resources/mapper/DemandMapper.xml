@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.zl.teacherttalk.mapper.DemandMapper">
+
+    <sql id="demandViewColumns">
+        SELECT d.id,
+               d.publisher_id,
+               publisher.nickname    AS publisher_nickname,
+               publisher.avatar_url  AS publisher_avatar_url,
+               d.title,
+               d.subject,
+               d.grade,
+               d.budget,
+               d.description,
+               d.start_date,
+               d.end_date,
+               d.teaching_mode,
+               d.location,
+               d.status,
+               d.accepted_by,
+               accepted_user.nickname   AS accepted_by_nickname,
+               accepted_user.avatar_url AS accepted_by_avatar_url,
+               d.created_at,
+               d.updated_at
+        FROM demand d
+                 INNER JOIN `user` publisher ON publisher.id = d.publisher_id
+                 LEFT JOIN `user` accepted_user ON accepted_user.id = d.accepted_by
+    </sql>
+
+    <sql id="publicDemandFilters">
+        WHERE d.status = #{status}
+          AND d.end_date &gt;= #{today}
+          AND publisher.status = 'ACTIVE'
+        <if test="subject != null and subject != ''">
+            AND d.subject = #{subject}
+        </if>
+        <if test="dayOfWeek != null and dayOfWeek != ''">
+            AND EXISTS(
+                SELECT 1
+                FROM demand_schedule schedule_filter
+                WHERE schedule_filter.demand_id = d.id
+                  AND schedule_filter.day_of_week = #{dayOfWeek}
+            )
+        </if>
+    </sql>
+
+    <select id="countPublicDemands" resultType="long">
+        SELECT COUNT(*)
+        FROM demand d
+                 INNER JOIN `user` publisher ON publisher.id = d.publisher_id
+        <include refid="publicDemandFilters"/>
+    </select>
+
+    <select id="selectPublicDemandPage"
+            resultType="com.zl.teacherttalk.dto.DemandViewRow">
+        <include refid="demandViewColumns"/>
+        <include refid="publicDemandFilters"/>
+        ORDER BY d.created_at DESC, d.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectDemandView"
+            resultType="com.zl.teacherttalk.dto.DemandViewRow">
+        <include refid="demandViewColumns"/>
+        WHERE d.id = #{demandId}
+    </select>
+
+    <select id="countMyPublishedDemands" resultType="long">
+        SELECT COUNT(*)
+        FROM demand
+        WHERE publisher_id = #{userId}
+    </select>
+
+    <select id="countMyAcceptedDemands" resultType="long">
+        SELECT COUNT(*)
+        FROM demand
+        WHERE accepted_by = #{userId}
+    </select>
+
+    <select id="selectMyPublishedDemandPage"
+            resultType="com.zl.teacherttalk.dto.DemandViewRow">
+        <include refid="demandViewColumns"/>
+        WHERE d.publisher_id = #{userId}
+        ORDER BY d.created_at DESC, d.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectMyAcceptedDemandPage"
+            resultType="com.zl.teacherttalk.dto.DemandViewRow">
+        <include refid="demandViewColumns"/>
+        WHERE d.accepted_by = #{userId}
+        ORDER BY d.created_at DESC, d.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <update id="acceptDemand">
+        UPDATE demand
+        SET status = 'ACCEPTED',
+            accepted_by = #{acceptedBy},
+            updated_at = #{updatedAt}
+        WHERE id = #{demandId}
+          AND status = 'PENDING'
+          AND end_date &gt;= #{today}
+          AND publisher_id &lt;&gt; #{acceptedBy}
+          AND EXISTS(
+              SELECT 1
+              FROM `user` publisher
+              WHERE publisher.id = demand.publisher_id
+                AND publisher.status = 'ACTIVE'
+          )
+    </update>
+
+    <update id="cancelPendingDemand">
+        UPDATE demand
+        SET status = 'CANCELLED',
+            updated_at = #{updatedAt}
+        WHERE id = #{demandId}
+          AND status = 'PENDING'
+          AND publisher_id = #{publisherId}
+    </update>
+
+    <update id="cancelAcceptedDemand">
+        UPDATE demand
+        SET status = 'CANCELLED',
+            updated_at = #{updatedAt}
+        WHERE id = #{demandId}
+          AND status = 'ACCEPTED'
+          AND (publisher_id = #{userId} OR accepted_by = #{userId})
+    </update>
+
+    <update id="completeDemand">
+        UPDATE demand
+        SET status = 'COMPLETED',
+            updated_at = #{updatedAt}
+        WHERE id = #{demandId}
+          AND status = 'ACCEPTED'
+          AND publisher_id = #{publisherId}
+    </update>
+</mapper>

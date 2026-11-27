@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TeacherTalk API
-  version: 0.10.0
+  version: 0.16.0
   description: |
     TeacherTalk Android 客户端与 Spring Boot 后端共用的接口契约。
 
@@ -167,19 +167,23 @@ paths:
     put:
       tags: [用户]
       summary: 修改当前用户资料
-      description: 草案接口；昵称规则尚未冻结，头像只能通过专用头像接口修改。
+      description: |
+        需要登录，只修改当前用户昵称。昵称去除首尾空白后必须为 2～20 个字符，
+        允许与其他用户重复。头像只能通过专用头像接口修改。
       operationId: updateCurrentUser
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateUserRequest'
+            example:
+              nickname: 小张
       responses:
         '200':
-          description: 修改后的用户信息
+          description: 修改后的完整用户信息
           content:
             application/json:
               schema:
@@ -188,6 +192,41 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/users/me/cancel:
+    post:
+      tags: [用户]
+      summary: 注销当前用户账号
+      description: |
+        使用当前账号绑定手机号收到的 6 位验证码确认注销。手机号由服务端从当前用户读取，
+        客户端不得传入手机号。注销后释放手机号，昵称统一为“已注销用户”，清空头像，
+        保留历史帖子、评论、点赞和收藏；旧 JWT 立即失效。
+      operationId: cancelCurrentUserAccount
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelAccountRequest'
+            example:
+              code: "123456"
+      responses:
+        '200':
+          description: 账号已注销
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultVoid'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -308,6 +347,56 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/posts/mine:
+    get:
+      tags: [论坛]
+      summary: 分页查询我的帖子
+      description: 需要登录；按 `created_at DESC, id DESC` 返回当前用户发布的帖子。
+      operationId: listMyPosts
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 我的帖子分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPostPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/posts/favorites:
+    get:
+      tags: [论坛]
+      summary: 分页查询我的收藏
+      description: 需要登录；按收藏时间倒序返回当前用户收藏的帖子。
+      operationId: listFavoritePosts
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: 我的收藏分页结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPostPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /api/posts/{id}:
     get:
       tags: [论坛]
@@ -333,15 +422,54 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+    put:
+      tags: [论坛]
+      summary: 编辑自己的帖子
+      description: |
+        需要登录且只有帖子作者可以操作。标题、正文和图片按提交内容整体替换；
+        图片为空数组时清空配图。图片关联在同一事务中替换，不删除磁盘文件。
+      operationId: updatePost
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/PostId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostUpdateRequest'
+            example:
+              title: 更新后的标题
+              content: 更新后的完整正文。
+              imageUrls:
+                - /uploads/6c7319f1024f4cbf86de40a7ed34f28e.jpg
+      responses:
+        '200':
+          description: 编辑后的帖子
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultPostResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /api/posts/{id}/like:
     post:
       tags: [论坛]
       summary: 点赞帖子
-      description: 草案接口；重复调用按幂等处理。
+      description: 需要登录；重复调用按幂等处理，不会重复增加点赞记录或点赞数。
       operationId: likePost
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/PostId'
       responses:
@@ -351,6 +479,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultLikeState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -360,10 +490,10 @@ paths:
     delete:
       tags: [论坛]
       summary: 取消点赞
-      description: 草案接口；重复调用按幂等处理。
+      description: 需要登录；重复调用按幂等处理，不会让点赞数变成负数。
       operationId: unlikePost
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/PostId'
       responses:
@@ -373,6 +503,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultLikeState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -384,10 +516,10 @@ paths:
     post:
       tags: [论坛]
       summary: 收藏帖子
-      description: 草案接口；重复调用按幂等处理。
+      description: 需要登录；重复调用按幂等处理，不会重复增加收藏记录或收藏数。
       operationId: favoritePost
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/PostId'
       responses:
@@ -397,6 +529,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultFavoriteState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -406,10 +540,10 @@ paths:
     delete:
       tags: [论坛]
       summary: 取消收藏
-      description: 草案接口；重复调用按幂等处理。
+      description: 需要登录；重复调用按幂等处理，不会让收藏数变成负数。
       operationId: unfavoritePost
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/PostId'
       responses:
@@ -419,6 +553,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultFavoriteState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -430,10 +566,10 @@ paths:
     get:
       tags: [论坛]
       summary: 分页查询帖子评论
-      description: 草案接口；评论不做盖楼。
+      description: 需要登录；按 `created_at ASC, id ASC` 稳定分页，评论不做盖楼。
       operationId: listPostComments
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/PostId'
         - $ref: '#/components/parameters/Page'
@@ -456,10 +592,10 @@ paths:
     post:
       tags: [论坛]
       summary: 发布评论
-      description: 草案接口；评论内容去除首尾空白后为 1～500 个字符。
+      description: 需要登录；评论内容去除首尾空白后为 1～500 个字符，并在同一事务中更新帖子评论数。
       operationId: createPostComment
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/PostId'
       requestBody:
@@ -488,25 +624,33 @@ paths:
     get:
       tags: [需求单]
       summary: 分页查询需求单
-      description: 草案接口；支持学科和状态筛选，具体枚举值尚未冻结。
+      description: |
+        需要登录。默认查询待接单需求，支持单个学科、状态和每周星期筛选。
+        已过结束日期或发布者已注销的需求不会出现在公共列表，按创建时间和 ID 倒序返回。
       operationId: listDemands
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/PageSize'
         - name: subject
           in: query
           required: false
-          description: 学科筛选值，具体枚举尚未冻结
+          description: 单个学科筛选值
           schema:
-            type: string
+            $ref: '#/components/schemas/DemandSubject'
         - name: status
           in: query
           required: false
-          description: 需求单状态
+          description: 需求单状态；未传时默认 PENDING
           schema:
             $ref: '#/components/schemas/DemandStatus'
+        - name: dayOfWeek
+          in: query
+          required: false
+          description: 只返回包含该星期安排的需求
+          schema:
+            $ref: '#/components/schemas/DayOfWeek'
       responses:
         '200':
           description: 需求单分页结果
@@ -523,16 +667,40 @@ paths:
     post:
       tags: [需求单]
       summary: 发布需求单
-      description: 草案接口；学科、年级和预算的最终格式尚未冻结。
+      description: |
+        发布单学科需求。开始日期不能早于当天，结束日期不能早于开始日期。
+        每周时间填写 1～14 条，允许同一星期多个不重叠时间段；
+        这些时间从开始日期到结束日期按周重复。
+        线下或混合授课必须填写大致地点，不允许公开详细家庭地址。
       operationId: createDemand
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/DemandCreateRequest'
+            example:
+              title: 初二数学一对一辅导
+              subject: MATH
+              grade: JUNIOR_2
+              budget: 120.00
+              description: 主要补函数和几何，孩子基础一般。
+              startDate: "2026-12-01"
+              endDate: "2026-12-31"
+              teachingMode: OFFLINE
+              location: 海淀区中关村附近
+              weeklySchedule:
+                - dayOfWeek: SATURDAY
+                  startTime: "08:00"
+                  endTime: "10:00"
+                - dayOfWeek: SATURDAY
+                  startTime: "14:00"
+                  endTime: "16:00"
+                - dayOfWeek: SUNDAY
+                  startTime: "15:00"
+                  endTime: "17:00"
       responses:
         '200':
           description: 新需求单
@@ -553,10 +721,10 @@ paths:
     get:
       tags: [需求单]
       summary: 获取需求单详情
-      description: 草案接口；包含发布者公开信息。
+      description: 需要登录；返回完整需求和按星期、开始时间排序的每周时间模板。
       operationId: getDemand
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/DemandId'
       responses:
@@ -566,6 +734,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultDemand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -577,10 +747,12 @@ paths:
     post:
       tags: [需求单]
       summary: 接需求单
-      description: 草案接口；并发接单使用条件更新，未抢到返回 409。
+      description: |
+        需要登录。只有 STUDENT 可以接单，不能接自己发布的需求。
+        并发接单使用条件更新，只有一个请求成功，其余返回 409。
       operationId: acceptDemand
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/DemandId'
       responses:
@@ -590,6 +762,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultDemand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -605,10 +779,12 @@ paths:
     post:
       tags: [需求单]
       summary: 取消需求单
-      description: 草案接口；不同状态下可取消的用户范围尚未冻结。
+      description: |
+        PENDING 状态只有发布者可以取消；ACCEPTED 状态发布者和接单学生均可取消。
+        COMPLETED 或 CANCELLED 状态返回 409。
       operationId: cancelDemand
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - $ref: '#/components/parameters/DemandId'
       responses:
@@ -618,6 +794,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResultDemand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/demands/{id}/complete:
+    post:
+      tags: [需求单]
+      summary: 完成需求单
+      description: 需要登录；只有发布者可以把 ACCEPTED 需求标记为 COMPLETED。
+      operationId: completeDemand
+      x-contract-status: confirmed
+      x-implementation-status: implemented
+      parameters:
+        - $ref: '#/components/parameters/DemandId'
+      responses:
+        '200':
+          description: 完成后的需求单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResultDemand'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -633,10 +841,10 @@ paths:
     get:
       tags: [需求单]
       summary: 查询我的需求单
-      description: 草案接口；按发布或接单类型分页查询。
+      description: 需要登录；published 按发布者查询，accepted 按接单学生查询。
       operationId: listMyDemands
-      x-contract-status: draft
-      x-implementation-status: planned
+      x-contract-status: confirmed
+      x-implementation-status: implemented
       parameters:
         - name: type
           in: query
@@ -949,6 +1157,19 @@ components:
       example: "2026-10-26 13:46:34"
       description: Asia/Shanghai 本地时间，格式为 yyyy-MM-dd HH:mm:ss
 
+    LocalDate:
+      type: string
+      format: date
+      pattern: '^\d{4}-\d{2}-\d{2}$'
+      example: "2026-12-01"
+      description: 本地日期，格式为 yyyy-MM-dd
+
+    LocalTime:
+      type: string
+      pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+      example: "08:30"
+      description: 一天内的本地时间，格式为 HH:mm
+
     UserRole:
       type: string
       enum: [STUDENT, PARENT]
@@ -1041,11 +1262,23 @@ components:
 
     UpdateUserRequest:
       type: object
-      description: 草案；头像只能通过 /api/users/me/avatar 修改，昵称规则尚未冻结
+      required: [nickname]
+      description: 头像只能通过 /api/users/me/avatar 修改
       properties:
         nickname:
           type: string
-          nullable: true
+          minLength: 2
+          maxLength: 20
+          description: 去除首尾空白后为 2～20 个字符，允许重复
+
+    CancelAccountRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^\d{6}$'
+          description: 当前账号绑定手机号收到的 6 位验证码
 
     PostCreateRequest:
       type: object
@@ -1066,6 +1299,29 @@ components:
           maxItems: 5
           uniqueItems: true
           description: 已上传原图的相对地址，按帖子图片展示顺序排列；不传或传空数组表示纯文字帖子
+          items:
+            type: string
+            pattern: '^/uploads/[0-9a-f]{32}\.(jpg|png)$'
+
+    PostUpdateRequest:
+      type: object
+      required: [content]
+      properties:
+        title:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: 可选；去除首尾空白后最多 100 个字符，空值保存为 ""
+        content:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: 去除首尾空白后 1～5000 个字符
+        imageUrls:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          description: 编辑后的完整图片列表；不传或传空数组表示清空全部配图
           items:
             type: string
             pattern: '^/uploads/[0-9a-f]{32}\.(jpg|png)$'
@@ -1223,10 +1479,13 @@ components:
 
     FavoriteState:
       type: object
-      required: [favorited]
+      required: [favorited, favoriteCount]
       properties:
         favorited:
           type: boolean
+        favoriteCount:
+          type: integer
+          minimum: 0
 
     CommentCreateRequest:
       type: object
@@ -1239,8 +1498,15 @@ components:
 
     Comment:
       type: object
-      description: 草案评论模型；最终字段以实现前确认为准
-      required: [id, postId, authorId, authorNickname, content, createdAt]
+      description: 帖子评论；包含作者公开信息，不包含手机号
+      required:
+        - id
+        - postId
+        - authorId
+        - authorNickname
+        - authorAvatarUrl
+        - content
+        - createdAt
       properties:
         id:
           type: integer
@@ -1253,6 +1519,9 @@ components:
           format: int64
         authorNickname:
           type: string
+        authorAvatarUrl:
+          type: string
+          nullable: true
         content:
           type: string
         createdAt:
@@ -1281,37 +1550,132 @@ components:
       type: string
       enum: [PENDING, ACCEPTED, COMPLETED, CANCELLED]
 
+    DemandSubject:
+      type: string
+      enum:
+        - MATH
+        - CHINESE
+        - ENGLISH
+        - PHYSICS
+        - CHEMISTRY
+        - BIOLOGY
+        - HISTORY
+        - GEOGRAPHY
+        - POLITICS
+        - OTHER
+
+    DemandGrade:
+      type: string
+      enum:
+        - PRIMARY_1
+        - PRIMARY_2
+        - PRIMARY_3
+        - PRIMARY_4
+        - PRIMARY_5
+        - PRIMARY_6
+        - JUNIOR_1
+        - JUNIOR_2
+        - JUNIOR_3
+        - SENIOR_1
+        - SENIOR_2
+        - SENIOR_3
+
+    TeachingMode:
+      type: string
+      enum: [ONLINE, OFFLINE, HYBRID]
+
+    DayOfWeek:
+      type: string
+      enum:
+        - MONDAY
+        - TUESDAY
+        - WEDNESDAY
+        - THURSDAY
+        - FRIDAY
+        - SATURDAY
+        - SUNDAY
+
+    WeeklyScheduleRequest:
+      type: object
+      required: [dayOfWeek, startTime, endTime]
+      properties:
+        dayOfWeek:
+          $ref: '#/components/schemas/DayOfWeek'
+        startTime:
+          $ref: '#/components/schemas/LocalTime'
+        endTime:
+          $ref: '#/components/schemas/LocalTime'
+      description: 结束时间必须晚于开始时间；同一星期允许非重叠的多个时间段
+
     DemandCreateRequest:
       type: object
-      description: 草案；subject、grade 和 budget 的最终格式尚未冻结
-      required: [title, subject, grade, budget, description]
-      properties:
-        title:
-          type: string
-        subject:
-          type: string
-        grade:
-          type: string
-        budget:
-          type: number
-          format: double
-          minimum: 0
-          description: 元/小时，数据库计划使用 DECIMAL(10,2)
-        description:
-          type: string
-
-    Demand:
-      type: object
-      description: 草案需求单模型
       required:
-        - id
-        - publisherId
         - title
         - subject
         - grade
         - budget
         - description
+        - startDate
+        - endDate
+        - teachingMode
+        - weeklySchedule
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        subject:
+          $ref: '#/components/schemas/DemandSubject'
+        grade:
+          $ref: '#/components/schemas/DemandGrade'
+        budget:
+          type: number
+          format: double
+          minimum: 0.01
+          multipleOf: 0.01
+          description: 元/小时，数据库使用 DECIMAL(10,2)
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        startDate:
+          $ref: '#/components/schemas/LocalDate'
+          description: 不能早于发布当天
+        endDate:
+          $ref: '#/components/schemas/LocalDate'
+          description: 不能早于开始日期
+        teachingMode:
+          $ref: '#/components/schemas/TeachingMode'
+        location:
+          type: string
+          maxLength: 100
+          nullable: true
+          description: 大致区域；OFFLINE 和 HYBRID 时必填，ONLINE 可不填
+        weeklySchedule:
+          type: array
+          minItems: 1
+          maxItems: 14
+          items:
+            $ref: '#/components/schemas/WeeklyScheduleRequest'
+
+    Demand:
+      type: object
+      description: 单学科家教需求；每周时间在 startDate 到 endDate 之间重复
+      required:
+        - id
+        - publisherId
+        - publisherNickname
+        - publisherAvatarUrl
+        - title
+        - subject
+        - grade
+        - budget
+        - description
+        - startDate
+        - endDate
+        - teachingMode
         - status
+        - weeklySchedule
         - createdAt
         - updatedAt
       properties:
@@ -1328,21 +1692,45 @@ components:
           nullable: true
         title:
           type: string
+          maxLength: 100
         subject:
-          type: string
+          $ref: '#/components/schemas/DemandSubject'
         grade:
-          type: string
+          $ref: '#/components/schemas/DemandGrade'
         budget:
           type: number
           format: double
+          multipleOf: 0.01
         description:
           type: string
+          maxLength: 2000
+        startDate:
+          $ref: '#/components/schemas/LocalDate'
+        endDate:
+          $ref: '#/components/schemas/LocalDate'
+        teachingMode:
+          $ref: '#/components/schemas/TeachingMode'
+        location:
+          type: string
+          maxLength: 100
+          nullable: true
         status:
           $ref: '#/components/schemas/DemandStatus'
         acceptedBy:
           type: integer
           format: int64
           nullable: true
+        acceptedByNickname:
+          type: string
+          nullable: true
+        acceptedByAvatarUrl:
+          type: string
+          nullable: true
+        weeklySchedule:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/WeeklyScheduleRequest'
         createdAt:
           $ref: '#/components/schemas/LocalDateTime'
         updatedAt:
@@ -1540,6 +1928,21 @@ components:
           example: ok
         data:
           $ref: '#/components/schemas/AvatarResponse'
+
+    ResultVoid:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          type: object
+          nullable: true
+          example: null
 
     ResultPostResponse:
       type: object

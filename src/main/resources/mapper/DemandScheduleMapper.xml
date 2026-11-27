@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.zl.teacherttalk.mapper.DemandScheduleMapper">
+
+    <sql id="scheduleColumns">
+        SELECT id,
+               demand_id,
+               day_of_week,
+               start_time,
+               end_time,
+               created_at,
+               updated_at
+        FROM demand_schedule
+    </sql>
+
+    <sql id="scheduleOrder">
+        ORDER BY FIELD(
+                     day_of_week,
+                     'MONDAY',
+                     'TUESDAY',
+                     'WEDNESDAY',
+                     'THURSDAY',
+                     'FRIDAY',
+                     'SATURDAY',
+                     'SUNDAY'
+                 ),
+                 start_time,
+                 id
+    </sql>
+
+    <select id="selectByDemandId"
+            resultType="com.zl.teacherttalk.entity.DemandSchedule">
+        <include refid="scheduleColumns"/>
+        WHERE demand_id = #{demandId}
+        <include refid="scheduleOrder"/>
+    </select>
+
+    <select id="selectByDemandIds"
+            resultType="com.zl.teacherttalk.entity.DemandSchedule">
+        <include refid="scheduleColumns"/>
+        WHERE demand_id IN
+        <foreach collection="demandIds" item="demandId" open="(" separator="," close=")">
+            #{demandId}
+        </foreach>
+        <include refid="scheduleOrder"/>
+    </select>
+</mapper>

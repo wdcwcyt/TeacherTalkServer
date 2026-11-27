@@ -17,6 +17,7 @@ public class AliyunSmsService {
 
     private static final Logger log = LoggerFactory.getLogger(AliyunSmsService.class);
     private static final String COUNTRY_CODE = "86";
+    private static final String SENSITIVE_VALUE_NOT_LOGGED = "[not logged]";
 
     private final AliyunSmsProperties properties;
     private final Client client;
@@ -66,6 +67,9 @@ public class AliyunSmsService {
                     ? null
                     : response.getBody().getModel().getRequestId();
             log.info("短信验证码发送请求成功: phone={}, requestId={}", maskPhone(phone), requestId);
+        } catch (TeaException exception) {
+            logTeaException(phone, exception);
+            throw new IllegalStateException("短信服务暂时不可用", exception);
         } catch (IllegalStateException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -85,9 +89,15 @@ public class AliyunSmsService {
 
         try {
             CheckSmsVerifyCodeResponse response = client.checkSmsVerifyCode(request);
-            requireProviderSuccess(response);
-            return response.getBody().getModel() != null
-                    && "PASS".equals(response.getBody().getModel().getVerifyResult());
+            requireProviderSuccess(response, phone);
+            String verifyResult = response.getBody().getModel() == null
+                    ? null
+                    : response.getBody().getModel().getVerifyResult();
+            if (!"PASS".equals(verifyResult)) {
+                logCheckFailure(phone, response);
+                return false;
+            }
+            return true;
         } catch (TeaException exception) {
             return handleVerifyException(phone, exception);
         } catch (IllegalStateException exception) {
@@ -102,17 +112,85 @@ public class AliyunSmsService {
                 || response.getBody() == null
                 || !Boolean.TRUE.equals(response.getBody().getSuccess())
                 || !"OK".equals(response.getBody().getCode())) {
+            logSendFailure(response);
             throw new IllegalStateException("阿里云短信发送接口返回失败");
         }
     }
 
-    private void requireProviderSuccess(CheckSmsVerifyCodeResponse response) {
+    private void requireProviderSuccess(CheckSmsVerifyCodeResponse response, String phone) {
         if (response == null
                 || response.getBody() == null
                 || !Boolean.TRUE.equals(response.getBody().getSuccess())
                 || !"OK".equals(response.getBody().getCode())) {
+            logCheckFailure(phone, response);
             throw new IllegalStateException("阿里云验证码核验接口返回失败");
         }
+    }
+
+    private void logSendFailure(SendSmsVerifyCodeResponse response) {
+        if (response == null) {
+            log.warn("阿里云短信发送失败: response=null");
+            return;
+        }
+        if (response.getBody() == null) {
+            log.warn(
+                    "阿里云短信发送失败: statusCode={}, headers={}, body=null",
+                    response.getStatusCode(),
+                    response.getHeaders()
+            );
+            return;
+        }
+
+        var body = response.getBody();
+        var model = body.getModel();
+        log.warn(
+                "阿里云短信发送失败: statusCode={}, headers={}, success={}, code={}, "
+                        + "message={}, accessDeniedDetail={}, bizId={}, outId={}, "
+                        + "requestId={}, verifyCode={}",
+                response.getStatusCode(),
+                response.getHeaders(),
+                body.getSuccess(),
+                body.getCode(),
+                body.getMessage(),
+                body.getAccessDeniedDetail(),
+                model == null ? null : model.getBizId(),
+                model == null ? null : model.getOutId(),
+                model == null ? null : model.getRequestId(),
+                SENSITIVE_VALUE_NOT_LOGGED
+        );
+    }
+
+    private void logCheckFailure(String phone, CheckSmsVerifyCodeResponse response) {
+        String maskedPhone = phone == null ? null : maskPhone(phone);
+        if (response == null) {
+            log.warn("阿里云验证码核验失败: phone={}, response=null", maskedPhone);
+            return;
+        }
+        if (response.getBody() == null) {
+            log.warn(
+                    "阿里云验证码核验失败: phone={}, statusCode={}, headers={}, body=null",
+                    maskedPhone,
+                    response.getStatusCode(),
+                    response.getHeaders()
+            );
+            return;
+        }
+
+        var body = response.getBody();
+        var model = body.getModel();
+        log.warn(
+                "阿里云验证码核验失败: phone={}, statusCode={}, headers={}, success={}, "
+                        + "code={}, message={}, accessDeniedDetail={}, outId={}, verifyResult={}",
+                maskedPhone,
+                response.getStatusCode(),
+                response.getHeaders(),
+                body.getSuccess(),
+                body.getCode(),
+                body.getMessage(),
+                body.getAccessDeniedDetail(),
+                model == null ? null : model.getOutId(),
+                model == null ? null : model.getVerifyResult()
+        );
     }
 
     private static void requireConfigured(String value, String variableName) {
@@ -128,7 +206,22 @@ public class AliyunSmsService {
             log.warn("验证码核验未通过: phone={}", maskPhone(phone));
             return false;
         }
+        logTeaException(phone, exception);
         throw new IllegalStateException("短信服务暂时不可用", exception);
+    }
+
+    private void logTeaException(String phone, TeaException exception) {
+        log.warn(
+                "阿里云短信异常: phone={}, code={}, statusCode={}, message={}, "
+                        + "description={}, data={}, accessDeniedDetail={}",
+                maskPhone(phone),
+                exception.getCode(),
+                exception.getStatusCode(),
+                exception.getMessage(),
+                exception.getDescription(),
+                exception.getData(),
+                exception.getAccessDeniedDetail()
+        );
     }
 
     private static String maskPhone(String phone) {

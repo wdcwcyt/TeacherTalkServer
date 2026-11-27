@@ -2,6 +2,7 @@ package com.zl.teacherttalk.security;
 
 import com.zl.teacherttalk.common.BusinessException;
 import com.zl.teacherttalk.common.ErrorCode;
+import com.zl.teacherttalk.mapper.UserMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
@@ -13,9 +14,11 @@ public class JwtInterceptor implements HandlerInterceptor {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
+    private final UserMapper userMapper;
 
-    public JwtInterceptor(JwtService jwtService) {
+    public JwtInterceptor(JwtService jwtService, UserMapper userMapper) {
         this.jwtService = jwtService;
+        this.userMapper = userMapper;
     }
 
     @Override
@@ -34,7 +37,11 @@ public class JwtInterceptor implements HandlerInterceptor {
             throw new BusinessException(ErrorCode.UNAUTHORIZED);
         }
 
-        CurrentUserContext.setUserId(jwtService.parseUserId(token));
+        Long userId = jwtService.parseUserId(token);
+        if (userMapper.findActiveUserId(userId) == null) {
+            throw new BusinessException(ErrorCode.UNAUTHORIZED);
+        }
+        CurrentUserContext.setUserId(userId);
         return true;
     }
 

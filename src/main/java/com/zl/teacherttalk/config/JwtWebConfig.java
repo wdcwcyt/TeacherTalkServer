@@ -22,8 +22,12 @@ public class JwtWebConfig implements WebMvcConfigurer {
                 .addPathPatterns(
                         "/api/posts",
                         "/api/posts/**",
+                        "/api/demands",
+                        "/api/demands/**",
                         "/api/files",
+                        "/api/users/me",
                         "/api/users/me/avatar",
+                        "/api/users/me/cancel",
                         "/api/auth/me"
                 );
     }

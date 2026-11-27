@@ -71,6 +71,7 @@ public class AuthService {
         user.setPhone(request.phone());
         user.setNickname(nickname);
         user.setRole(role);
+        user.setStatus("ACTIVE");
         user.setCreatedAt(now);
         user.setUpdatedAt(now);
 

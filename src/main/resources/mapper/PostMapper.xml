@@ -9,6 +9,18 @@
         FROM `post`
     </select>
 
+    <select id="countPostsByUserId" resultType="long">
+        SELECT COUNT(*)
+        FROM post
+        WHERE user_id = #{userId}
+    </select>
+
+    <select id="countFavoritePosts" resultType="long">
+        SELECT COUNT(*)
+        FROM post_favorite
+        WHERE user_id = #{userId}
+    </select>
+
     <select id="selectPostPage"
             resultType="com.zl.teacherttalk.dto.PostListRow">
         SELECT p.id,
@@ -36,6 +48,64 @@
         FROM post p
                  INNER JOIN `user` u ON u.id = p.user_id
         ORDER BY p.created_at DESC, p.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectMyPostPage"
+            resultType="com.zl.teacherttalk.dto.PostListRow">
+        SELECT p.id,
+               p.title,
+               LEFT(p.content, 200) AS content_preview,
+               u.id                 AS author_id,
+               u.nickname           AS author_nickname,
+               u.avatar_url         AS author_avatar_url,
+               p.like_count,
+               p.favorite_count,
+               p.comment_count,
+               EXISTS(
+                   SELECT 1
+                   FROM post_like pl
+                   WHERE pl.post_id = p.id
+                     AND pl.user_id = #{userId}
+               )                    AS liked,
+               EXISTS(
+                   SELECT 1
+                   FROM post_favorite pf
+                   WHERE pf.post_id = p.id
+                     AND pf.user_id = #{userId}
+               )                    AS favorited,
+               p.created_at
+        FROM post p
+                 INNER JOIN `user` u ON u.id = p.user_id
+        WHERE p.user_id = #{userId}
+        ORDER BY p.created_at DESC, p.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectFavoritePostPage"
+            resultType="com.zl.teacherttalk.dto.PostListRow">
+        SELECT p.id,
+               p.title,
+               LEFT(p.content, 200) AS content_preview,
+               u.id                 AS author_id,
+               u.nickname           AS author_nickname,
+               u.avatar_url         AS author_avatar_url,
+               p.like_count,
+               p.favorite_count,
+               p.comment_count,
+               EXISTS(
+                   SELECT 1
+                   FROM post_like pl
+                   WHERE pl.post_id = p.id
+                     AND pl.user_id = #{userId}
+               )                    AS liked,
+               TRUE                 AS favorited,
+               p.created_at
+        FROM post_favorite pf
+                 INNER JOIN post p ON p.id = pf.post_id
+                 INNER JOIN `user` u ON u.id = p.user_id
+        WHERE pf.user_id = #{userId}
+        ORDER BY pf.created_at DESC, pf.id DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
